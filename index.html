@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Lampyres arène</title>
-<meta name="claude:search" content="Jeu d'arène en 3D à la première personne : des lanternes vivantes s'affrontent à coups de rayons de lumière dans un jardin de nuit. On joue de 2 à 6 amis, chacun sur son téléphone avec un code de partie, chacun pour soi ou en équipes, au doigt ou au clavier et à la souris. Un mode caméra fait flotter les bots dans la pièce ou permet un duel réel à deux. Genre : laser tag, jeu de tir arcade.">
+<meta name="claude:search" content="Jeu d'arène en 3D à la première personne : des lanternes vivantes s'affrontent à coups de rayons de lumière dans un jardin de nuit. On joue de 2 à 6 amis, chacun sur son téléphone avec un code de partie, chacun pour soi ou en équipes, au doigt ou au clavier et à la souris. Un mode caméra fait flotter les bots dans la pièce ou permet un duel réel à deux. Un stand de tir sert à s'entraîner. Genre : laser tag, jeu de tir arcade.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06303a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Outfit:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=11">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png">
 </head>
@@ -28,9 +28,10 @@
   <form id="join"><input id="code" maxlength="5" placeholder="Code d'un ami" aria-label="Code de la partie" autocomplete="off" autocapitalize="characters"><button>Rejoindre</button></form>
   <p id="status" role="status"></p>
   <button id="solo">Jouer contre des bots</button>
+  <button id="train">Terrain d'entraînement</button>
   <button id="place1">Placer les commandes</button>
   <p id="record"></p>
-  <p class="help keys">ZQSD ou flèches pour bouger, souris pour viser, clic pour tirer, maintenir clic droit ou F pour viser, 1 2 3 pour changer d'arme, P pour la pause.</p>
+  <p class="help keys">ZQSD ou flèches pour bouger, souris pour viser, clic pour tirer, maintenir clic droit ou F pour viser, G maintenu puis relâché pour la grenade, 1 2 3 pour changer d'arme, P pour la pause.</p>
   <p class="help camhelp">Tournez sur vous-même pour viser. Contre un ami, à deux : mettez-le dans le viseur et tirez. Gardez le doigt sur la cible pour viser ; seul le sniper a une loupe. Regardez où vous marchez. L'image de la caméra reste sur votre téléphone.</p>
   <p class="help fingers">Pouce gauche pour bouger, pouce droit pour viser, bouton rond pour tirer.</p>
 </main>
@@ -52,6 +53,7 @@
   <div id="stick"><i></i></div>
   <button id="fire" aria-label="Tirer"></button>
   <button id="scope" aria-label="Viser, à maintenir" aria-pressed="false"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="16" r="9"/><path d="M16 3v8M16 21v8M3 16h8M21 16h8"/></svg></button>
+  <button id="nade" aria-label="Grenade, maintenir pour viser, relâcher pour lancer"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 9c6 2 8 7 7 12-1 4-4 6-7 7-3-1-6-3-7-7-1-5 1-10 7-12zM16 9v19M12 12c-2 5-2 10 1 15M20 12c2 5 2 10-1 15M16 9c0-3 2-5 6-5-1 3-3 5-6 5zM16 9c-1-2-3-3-5-3"/></svg><b id="nades">2</b></button>
   <button id="zoom" aria-label="Changer le grossissement"></button>
 </section>
 
@@ -80,6 +82,7 @@
     <table id="board"></table>
     <label class="row">Sensibilité <input id="sens" type="range" min="0.4" max="2.2" step="0.1"></label>
     <label class="row">Son <input id="snd" type="checkbox"></label>
+    <button id="again" hidden>Remettre à zéro</button>
     <button id="place2">Placer les commandes</button>
     <button id="resume" class="go">Reprendre</button>
     <button id="quit">Retour au menu</button>
@@ -89,6 +92,6 @@
 
 <script src="three.min.js"></script>
 <script src="peerjs.min.js"></script>
-<script src="game.js?v=7"></script>
+<script src="game.js?v=11"></script>
 </body>
 </html>

@@ -11,3 +11,8 @@ L'hôte arbitre : il doit garder la page ouverte. Bibliothèques : Three.js r128
 
 Mode caméra : contre des bots, ou duel à deux. La détection de personnes tourne sur le téléphone
 (MediaPipe Tasks Vision 0.10.14 et modèle EfficientDet-Lite0, licence Apache 2.0, dossier `vision`). Aucune image n'est envoyée.
+
+Terrain d'entraînement : tir libre sur cibles fixes (10 à 50 m), mobiles et surprises, avec précision par arme.
+Avec le terrain « Avec la caméra », les cibles de l'entraînement flottent dans la pièce et se visent en tournant le téléphone.
+
+Grenade « graine de lumière » : maintenir pour voir la trajectoire, relâcher pour lancer ; 2 par vie, une recharge toutes les 11 s.
