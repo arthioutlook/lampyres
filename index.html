@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#06303a">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Outfit:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=12">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.png">
 </head>
@@ -31,7 +31,7 @@
   <button id="train">Terrain d'entraînement</button>
   <button id="place1">Placer les commandes</button>
   <p id="record"></p>
-  <p class="help keys">ZQSD ou flèches pour bouger, souris pour viser, clic pour tirer, maintenir clic droit ou F pour viser, G maintenu puis relâché pour la grenade, 1 2 3 pour changer d'arme, P pour la pause.</p>
+  <p class="help keys">ZQSD ou flèches pour bouger, souris pour viser, clic pour tirer, maintenir clic droit ou F pour viser, G maintenu puis relâché pour la grenade, R pour recharger, 1 2 3 pour changer d'arme, P pour la pause.</p>
   <p class="help camhelp">Tournez sur vous-même pour viser. Contre un ami, à deux : mettez-le dans le viseur et tirez. Gardez le doigt sur la cible pour viser ; seul le sniper a une loupe. Regardez où vous marchez. L'image de la caméra reste sur votre téléphone.</p>
   <p class="help fingers">Pouce gauche pour bouger, pouce droit pour viser, bouton rond pour tirer.</p>
 </main>
@@ -47,12 +47,13 @@
   <div id="msg"></div>
   <div id="bars">
     <label>Flamme<b><i id="hp"></i></b></label>
-    <label>Prisme<b><i id="en"></i></b></label>
+    <label>Balles<b><i id="en"></i></b></label>
   </div>
   <div id="arms"></div>
   <div id="stick"><i></i></div>
   <button id="fire" aria-label="Tirer"></button>
   <button id="scope" aria-label="Viser, à maintenir" aria-pressed="false"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="16" r="9"/><path d="M16 3v8M16 21v8M3 16h8M21 16h8"/></svg></button>
+  <button id="load" aria-label="Recharger"><svg viewBox="0 0 32 32" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M26 16a10 10 0 1 1-3.2-7.3M23.500 3.500v5.500h-5.500"/></svg><b id="ammo">30/30</b></button>
   <button id="nade" aria-label="Grenade, maintenir pour viser, relâcher pour lancer"><svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M16 9c6 2 8 7 7 12-1 4-4 6-7 7-3-1-6-3-7-7-1-5 1-10 7-12zM16 9v19M12 12c-2 5-2 10 1 15M20 12c2 5 2 10-1 15M16 9c0-3 2-5 6-5-1 3-3 5-6 5zM16 9c-1-2-3-3-5-3"/></svg><b id="nades">2</b></button>
   <button id="zoom" aria-label="Changer le grossissement"></button>
 </section>
@@ -92,6 +93,6 @@
 
 <script src="three.min.js"></script>
 <script src="peerjs.min.js"></script>
-<script src="game.js?v=11"></script>
+<script src="game.js?v=12"></script>
 </body>
 </html>

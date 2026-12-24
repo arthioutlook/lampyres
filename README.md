@@ -16,3 +16,5 @@ Terrain d'entraînement : tir libre sur cibles fixes (10 à 50 m), mobiles et su
 Avec le terrain « Avec la caméra », les cibles de l'entraînement flottent dans la pièce et se visent en tournant le téléphone.
 
 Grenade « graine de lumière » : maintenir pour voir la trajectoire, relâcher pour lancer ; 2 par vie, une recharge toutes les 11 s.
+
+Chargeurs : pistolet 12, rafale 30, sniper 5. Recharge manuelle (bouton ou R) ou automatique à vide, réserves illimitées.

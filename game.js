@@ -10,11 +10,12 @@ const MAPS = [
   { name: 'Canaux', wall: 0x3b87a8, ground: 0x15506a, sky: ['#071d3a', '#2c88a8'], q: ['##########', '#.........', '#.###.##..', '#.#....#..', '#...#.....', '#.#.##.##.', '#.#.......', '#...##.#.#', '#.#....#..', '#...#.....'] },
   { name: 'Cloître', wall: 0xc06a4e, ground: 0x6b3a3c, sky: ['#2a1230', '#d2694f'], q: ['##########', '#.........', '#.####.###', '#.#.......', '#.#.##.#..', '#.....#...', '#.##.....#', '#.....##..', '#.#.#.....', '#.........'] },
 ];
+// mag : balles par chargeur, load : secondes pour recharger (cost : seulement pour les bots)
 // spread : dispersion à la hanche, aimed : en visant, semi : un tir par appui
 const ARMS = [
-  { name: 'Pistolet', dmg: 20, wait: .2, cost: 7, n: 1, spread: .014, aimed: .002, size: .032, semi: true, kick: 1.15 },
-  { name: 'Rafale', dmg: 9, wait: .09, cost: 3, n: 1, spread: .026, aimed: .009, size: .026, kick: .55 },
-  { name: 'Sniper', dmg: 75, wait: 1.3, cost: 34, n: 1, spread: .045, aimed: 0, size: .08, kick: 1.8 },
+  { name: 'Pistolet', dmg: 20, wait: .2, cost: 7, n: 1, spread: .014, aimed: .002, size: .032, semi: true, kick: 1.15, mag: 12, load: 1.3 },
+  { name: 'Rafale', dmg: 9, wait: .09, cost: 3, n: 1, spread: .026, aimed: .009, size: .026, kick: .55, mag: 30, load: 2 },
+  { name: 'Sniper', dmg: 75, wait: 1.3, cost: 34, n: 1, spread: .045, aimed: 0, size: .08, kick: 1.8, mag: 5, load: 2.5 },
 ];
 const PISTOL = 0, BURST = 1, SNIPER = 2;
 const LEVELS = [
@@ -98,11 +99,60 @@ const noise = (f, len, vol) => {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
   s.connect(q).connect(g).connect(ac.destination); s.start(t); s.stop(t + len);
 };
-const armTone = (i, vol) => {
-  [() => { tone(420, 90, .1, 'square', vol * .45); noise(6200, .15, vol * 2); },
-   () => { tone(620, 130, .06, 'sawtooth', vol * .35); noise(4600, .08, vol * 1.5); },
-   () => { tone(150, 38, .4, 'sawtooth', vol * .9); noise(7000, .45, vol * 2.4); }][i]();
-};
+/* Détonations fabriquées ici, échantillon par échantillon :
+   claquement (aigu, très bref) + souffle grave + traîne et échos du lieu + pièces métalliques */
+const SHOTS = [
+  { len: .75, crack: 1, crackT: .006, body: 1.3, bodyT: .045, cut: 2600, thump: .9, f: [210, 70], thumpT: .05, tail: .2, tailT: .16, echo: [[.055, .16], [.11, .09]], clank: .1 },
+  { len: .6, crack: 1.1, crackT: .0045, body: 1, bodyT: .034, cut: 3400, thump: .7, f: [170, 62], thumpT: .042, tail: .17, tailT: .13, echo: [[.05, .13], [.095, .07]], clank: .16 },
+  { len: 2, crack: 1.3, crackT: .009, body: 1.7, bodyT: .1, cut: 1900, thump: 1.5, f: [130, 34], thumpT: .15, tail: .42, tailT: .5, echo: [[.13, .3], [.29, .2], [.52, .12]], clank: .06 },
+  { len: 2.1, crack: .5, crackT: .012, body: 2, bodyT: .2, cut: 900, thump: 2, f: [95, 26], thumpT: .3, tail: .6, tailT: .55, echo: [[.16, .25], [.36, .15]], clank: 0 }, // grenade
+];
+const CLANKS = [[[1900, 3130, 4720], .035, .5], [[1240, 2210, 3890, 5600], .05, 1], [[1560, 2740, 4310], .04, .8]]; // chargeur sorti, inséré, culasse
+let bank = null, bus = null;
+function peak(d, to) { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= to / (m || 1); return d; }
+function makeShot(q, sr) {
+  const n = Math.ceil(q.len * sr), d = new Float32Array(n), rnd = () => Math.random() * 2 - 1; let last = 0, b1 = 0, b2 = 0, t1 = 0, t2 = 0, ph = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr, w = rnd(), hp = w - last; last = w;
+    const kb = 1 - Math.exp(-6.283 * (180 + q.cut * Math.exp(-t / (q.bodyT * 1.6))) / sr); b1 += (w - b1) * kb; b2 += (b1 - b2) * kb;
+    const kt = 1 - Math.exp(-6.283 * (160 + 1100 * Math.exp(-t / q.tailT)) / sr); t1 += (rnd() - t1) * kt; t2 += (t1 - t2) * kt;
+    ph += 6.283 * (q.f[1] + (q.f[0] - q.f[1]) * Math.exp(-t / (q.thumpT * .5))) / sr;
+    let v = hp * .6 * q.crack * Math.exp(-t / q.crackT) + b2 * 2.4 * q.body * Math.exp(-t / q.bodyT) + Math.sin(ph) * q.thump * Math.exp(-t / q.thumpT) + t2 * 5 * q.tail * (1 - Math.exp(-t / .015)) * Math.exp(-t / q.tailT);
+    if (q.clank && t > .028) v += q.clank * Math.exp(-(t - .028) / .02) * (Math.sin(t * 14200) + Math.sin(t * 21900) * .7 + w * .5);
+    d[i] = Math.tanh(v * 1.5);
+  }
+  const dry = d.slice(); // échos : copies assourdies
+  for (const [at, g] of q.echo) { let l = 0; const o = Math.round(at * sr); for (let i = o; i < n; i++) { l += (dry[i - o] - l) * .16; d[i] += l * g * 2; } }
+  for (let i = 0, k = Math.round(.04 * sr); i < k; i++) d[n - 1 - i] *= i / k; // fin sans clic
+  return peak(d, .95);
+}
+function makeClank([fs, T, g], sr) {
+  const d = new Float32Array(Math.ceil(.22 * sr)); let l = 0;
+  for (const [at, k] of [[0, .6], [.045, 1]]) for (let i = Math.round(at * sr); i < d.length; i++) {
+    const t = i / sr - at, w = Math.random() * 2 - 1; l += (w - l) * .5;
+    d[i] += k * (fs.reduce((a, f, j) => a + Math.sin(6.283 * f * t + j) / (j + 1.5), 0) * Math.exp(-t / T) * .5 + l * Math.exp(-t / .007) + Math.sin(6.283 * 190 * t) * Math.exp(-t / .02) * .6);
+  }
+  return peak(d, .9 * g);
+}
+function wakeAudio() {
+  if (!prefs.sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
+    if (bank) return;
+    bus = ac.createDynamicsCompressor(); bus.threshold.value = -14; bus.ratio.value = 6; bus.attack.value = .002; bus.release.value = .12; bus.connect(ac.destination);
+    const buf = d => { const b = ac.createBuffer(1, d.length, ac.sampleRate); b.copyToChannel(d, 0); return b; };
+    bank = { shots: SHOTS.map(q => buf(makeShot(q, ac.sampleRate))), clanks: CLANKS.map(q => buf(makeClank(q, ac.sampleRate))) };
+  } catch (e) {}
+}
+// far : 0 tout près, 1 loin (plus sourd)
+function play(b, vol, far = 0) {
+  if (!prefs.sound || !b) return; const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = b; s.playbackRate.value = .96 + Math.random() * .08; g.gain.value = Math.min(1, vol);
+  if (far) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 7000 - far * 5200; s.connect(f).connect(g); } else s.connect(g);
+  g.connect(bus); s.start();
+}
+const armTone = (i, vol, far = 0) => { wakeAudio(); if (bank) play(bank.shots[i], vol * 6.5, far); };
+const clank = i => { wakeAudio(); if (bank) play(bank.clanks[i], .5); };
+addEventListener('pointerdown', wakeAudio);
 
 /* ---------- Rendu ---------- */
 if (!window.THREE) fail(); else {
@@ -268,7 +318,7 @@ function lantern(color) {
 const hand = new THREE.Group(); cam.add(hand);
 const GLOW = new THREE.MeshBasicMaterial({ color: 0xffe45c }), HOT = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const LENS = std(0x9fd8e0, .1, .05, { transparent: true, opacity: .3 });
-const guns = [new THREE.Group(), new THREE.Group(), new THREE.Group()];
+const guns = [0, 1, 2].map(() => { const g = new THREE.Group(); g.mag = new THREE.Group(); g.left = new THREE.Group(); return g; });
 // Réunit les pièces d'une arme par matière : beaucoup de détails, peu de travail pour le téléphone
 function weld(g) {
   g.updateMatrixWorld(true); const inv = g.matrixWorld.clone().invert(), bins = new Map(), keep = [];
@@ -313,7 +363,8 @@ const lathe = (pts, mat, parent, seg = 56) => mesh(new THREE.LatheGeometry(pts.m
     const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }), x, y, -at, g); m.rotation.y = -Math.PI / 2; m.userData.decal = true;
   };
   // Mains gantées : doigts, phalanges renforcées, manche
-  const hands = (g, at, y, w) => {
+  const hands = (gun, at, y, w) => {
+    const g = gun.left; gun.reach = V(0, -.1 - y, at - (gun === guns[PISTOL] ? -.066 : .09)); // trajet de la main jusqu'au chargeur
     const m = mesh(new THREE.SphereGeometry(1, 20, 14), GLOVE, -.006, y - .025, -at + .004, g); m.scale.set(w + .012, .02, .046);
     limb(g, [[-w * .6, y - .03, -at + .03], [-w - .012, y - .012, -at + .012], [-w - .012, y + .014, -at - .016], [-w - .006, y + .025, -at - .036]], .0105, GLOVE);
     for (let i = 0; i < 4; i++) { const z = -at + .03 - i * .0215; limb(g, [[-.006, y - .033, z], [w * .8, y - .03, z], [w + .012, y - .008, z], [w + .006, y + .015, z - .002]], .0098, GLOVE); }
@@ -331,9 +382,9 @@ const lathe = (pts, mat, parent, seg = 56) => mesh(new THREE.LatheGeometry(pts.m
     side(g, [[-.125, -.034], [-.052, -.034], [-.062, -.085], [-.078, -.142], [-.135, -.142], [-.14, -.09], [-.128, -.06]], w * 1.3, RUBBER, .009);
     side(g, [[-.05, -.036], [.03, -.036], [.024, -.074], [-.04, -.074], [-.052, -.06], [-.046, -.058], [-.037, -.069], [.019, -.069], [.024, -.04], [-.05, -.04]].slice(0, 5), .001, STEEL, .0002).visible = true;
     side(g, [[-.012, -.036], [-.002, -.036], [-.006, -.052], [-.001, -.064], [-.007, -.065], [-.013, -.052]], .008, ALU, .0015);
-    side(g, [[.045, -.045], [.115, -.045], [.13, -.15], [.066, -.158]], w * 1.18, furn, .004); // cellule d'énergie
-    for (let i = 0; i < 6; i++) side(g, [[.055 + i * .002, -.068 - i * .013], [.113 + i * .0018, -.066 - i * .013], [.1135 + i * .0018, -.071 - i * .013], [.0555 + i * .002, -.073 - i * .013]], w * 1.26, furn, .001);
-    for (const q of [-1, 1]) { const h = mesh(new THREE.BoxGeometry(.001, .05, .007), GLOW, q * w * .635, -.105, -.082, g); h.rotation.x = .1; }
+    side(g.mag, [[.045, -.045], [.115, -.045], [.13, -.15], [.066, -.158]], w * 1.18, furn, .004); // cellule d'énergie
+    for (let i = 0; i < 6; i++) side(g.mag, [[.055 + i * .002, -.068 - i * .013], [.113 + i * .0018, -.066 - i * .013], [.1135 + i * .0018, -.071 - i * .013], [.0555 + i * .002, -.073 - i * .013]], w * 1.26, furn, .001);
+    for (const q of [-1, 1]) { const h = mesh(new THREE.BoxGeometry(.001, .05, .007), GLOW, q * w * .635, -.105, -.082, g.mag); h.rotation.x = .1; }
     // fenêtre, levier, sélecteur, joints, vis
     box(g, .002, .02, .07, w - .0002, .022, .06, RUBBER); box(g, .0024, .013, .062, w, .022, .06, BRASS); box(g, .003, .004, .078, w + .0005, .009, .06, EDGE);
     side(g, [[-.17, .03], [-.12, .03], [-.12, .037], [-.165, .037]], w * 2.5, STEEL, .0015);
@@ -359,7 +410,7 @@ const lathe = (pts, mat, parent, seg = 56) => mesh(new THREE.LatheGeometry(pts.m
   for (const q of [-1, 1]) { for (let i = 0; i < 6; i++) { const l = box(g, .0012, .026, .0028, q * .0146, .021, -.064 + i * .0062, RUBBER); l.rotation.x = -.22; } for (let i = 0; i < 4; i++) { const l = box(g, .0012, .02, .0028, q * .0146, .02, .088 + i * .0062, RUBBER); l.rotation.x = -.22; } box(g, .003, .005, .026, q * .0138, -.002, -.022, EDGE); }
   box(g, .012, .001, .038, .005, .0382, .03, BRASS); box(g, .0014, .012, .036, .0145, .029, .03, BRASS);
   tube(g, .0072, .0072, .11, .131, .02, ALU, 0, true); tube(g, .0058, .0058, .122, .127, .02, GLOW); tube(g, .004, .004, .115, .128, .0, STEEL);
-  side(g, [[-.074, .0], [-.018, .0], [-.03, -.045], [-.043, -.108], [-.093, -.108], [-.088, -.06], [-.078, -.025]], .027, PAINT, .005); side(g, [[-.08, -.03], [-.034, -.03], [-.047, -.098], [-.09, -.098]], .031, RUBBER, .005); side(g, [[-.041, -.106], [-.041, -.114], [-.096, -.114], [-.096, -.106]], .03, STEEL, .002);
+  side(g, [[-.074, .0], [-.018, .0], [-.03, -.045], [-.043, -.108], [-.093, -.108], [-.088, -.06], [-.078, -.025]], .027, PAINT, .005); side(g, [[-.08, -.03], [-.034, -.03], [-.047, -.098], [-.09, -.098]], .031, RUBBER, .005); side(g.mag, [[-.076, -.03], [-.036, -.03], [-.048, -.106], [-.09, -.106]], .02, BRASS, .002); side(g.mag, [[-.041, -.106], [-.041, -.114], [-.096, -.114], [-.096, -.106]], .03, STEEL, .002);
   limb(g, [[0, -.01, -.045], [0, -.034, -.042], [0, -.042, -.02], [0, -.038, .012]], .0032, PAINT); side(g, [[.008, -.01], [.017, -.01], [.011, -.026], [.014, -.035], [.008, -.034], [.005, -.024]], .007, ALU, .0012);
   for (let i = 0; i < 4; i++) box(g, .02, .003, .005, 0, -.013, .064 + i * .012, STEEL); bolt(g, .05, -.004, .0128, .0028); mark(g, ['LMP-9', 'PRISME COURT · 00231'], -.0158, .014, .03, .046, .0115);
   for (const q of [-1, 1]) { box(g, .0072, .0085, .009, q * .0068, .0425, -.062, STEEL); mesh(new THREE.SphereGeometry(.0013, 10, 8), HOT, q * .0066, .0435, .067, g); } box(g, .021, .003, .01, 0, .0385, -.062, STEEL); // hausse
@@ -379,7 +430,7 @@ const lathe = (pts, mat, parent, seg = 56) => mesh(new THREE.LatheGeometry(pts.m
   for (let i = 0; i < 7; i++) ring(g, .0155, .003, .5 + i * .017, .014, BRASS); for (const f of [.485, .617]) tube(g, .019, .019, f, f + .008, .014, STEEL); tube(g, .0125, .0125, .625, .64, .014, GLOW);
   muzzle(g, .017, .84, .92, .014); for (const q of [-1, 1]) { limb(g, [[q * .018, -.022, -.44], [q * .022, -.03, -.27]], .0042, ALU); mesh(new THREE.SphereGeometry(.007, 12, 8), RUBBER, q * .022, -.03, -.265, g); }
   optic(g, .1, 1.25); hands(g, .32, -.004, .025); grip(g); g.tip = .93;
-  guns.forEach(x => { weld(x); hand.add(x); });
+  guns.forEach(x => { for (const q of [x, x.mag, x.left]) weld(q); x.add(x.mag, x.left); hand.add(x); });
 }
 hand.tint = c => GLOW.color.setHex(c);
 /* Lunette réelle : la scène autour reste normale, seul le verre grossit (deuxième rendu) */
@@ -672,7 +723,7 @@ function burstPod(n) {
   wave(p, starTex, 0xffffff, 2.5, 5, .22, 1); wave(p, glowTex, c, 7, 3, .45, 1); wave(p, ringTex, c, .5, NADE.radius * 2, .5, 1); wave(p, ringTex, 0xffffff, .3, NADE.radius * 1.3, .32, .8);
   for (let i = 0; i < 4; i++) wave(p.clone().add(V(Math.random() * 1.6 - .8, Math.random(), Math.random() * 1.6 - .8)), puffTex, 0xffffff, 1.2, 3.6, 1.3, .8, false);
   burst(p, c, 22, 5); const near = Math.max(0, 1 - far / 16); shake = Math.max(shake, near * 1.6);
-  tone(110, 30, .6, 'sine', .1 + near * .16); noise(2600, .5, .15 + near * .6);
+  armTone(3, .04 + near * .11, 1 - near);
   if (rules.range) {
     const hit = targets.filter(t => t.up > .9 && p.distanceTo(V(t.x, t.y, t.z)) < NADE.radius);
     hit.forEach(t => { t.jolt = 1; if (t.kind === 'surprise') t.wait = Math.min(t.wait, .35); });
@@ -761,7 +812,7 @@ function spawn(e, first) {
   if (net.role === 'host' && !first) cast_({ t: 'sp', id: e.id, x: e.x, z: e.z });
 }
 function place(e, best) {
-  Object.assign(e, best, { tx: best.x, tz: best.z, hp: 100, en: 100, nades: NADE.max, alive: true, shield: 2, cool: 0, goal: -1, foe: null, yaw: Math.atan2(best.x, best.z), tyaw: Math.atan2(best.x, best.z), pitch: 0 });
+  Object.assign(e, best, { tx: best.x, tz: best.z, hp: 100, en: 100, nades: NADE.max, mag: ARMS.map(a => a.mag), load: 0, alive: true, shield: 2, cool: 0, goal: -1, foe: null, yaw: Math.atan2(best.x, best.z), tyaw: Math.atan2(best.x, best.z), pitch: 0 });
   if (e.mesh) e.mesh.visible = true;
 }
 
@@ -820,7 +871,7 @@ const hudScores = () => {
 let msgT = 0;
 const say = (t, s) => { $('msg').textContent = t; msgT = s; };
 const feed = t => { const d = document.createElement('div'); d.textContent = t; $('feed').prepend(d); while ($('feed').children.length > 4) $('feed').lastChild.remove(); setTimeout(() => d.remove(), 5000); };
-const pickArm = i => { if (!me || backTo) return; if (i !== me.arm) aimK = 0; me.arm = i; $('arms').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); guns.forEach((g, k) => { g.visible = k === i; }); document.body.classList.toggle('sniper', i === SNIPER); flash.position.set(0, .016, -guns[i].tip); };
+const pickArm = i => { if (!me || backTo) return; if (i !== me.arm) { aimK = 0; me.load = 0; } me.arm = i; $('arms').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); guns.forEach((g, k) => { g.visible = k === i; }); document.body.classList.toggle('sniper', i === SNIPER); flash.position.set(0, .016, -guns[i].tip); };
 
 function board() {
   $('again').hidden = !rules.range;
@@ -853,8 +904,9 @@ function dirOf(yaw, pitch) { const c = Math.cos(pitch); return V(-Math.sin(yaw) 
 
 function shoot(e, err = 0) {
   const a = ARMS[e.arm];
-  if (e.cool > 0 || e.en < a.cost || !e.alive) return;
-  e.cool = a.wait * (e.bot ? 1.7 : 1); e.en -= a.cost; e.shield = 0; e.shots = (e.shots || 0) + 1;
+  if (e.cool > 0 || !e.alive || (e.bot && e.en < a.cost)) return;
+  if (e === me) { if (loading()) return; if (!e.mag[e.arm]) return reload(); e.mag[e.arm]--; }
+  e.cool = a.wait * (e.bot ? 1.7 : 1); if (e.bot) e.en -= a.cost; e.shield = 0; e.shots = (e.shots || 0) + 1;
   const wide_ = (e === me && scoped ? a.aimed : a.spread) + err;
   const o = V(e.x, EYE, e.z), r = () => (Math.random() + Math.random() - 1);
   const f = dirOf(e.yaw, e.pitch), right = V(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
@@ -877,7 +929,7 @@ function shoot(e, err = 0) {
     if (rules.range) { tally[e.arm].shots++; if (plate) rangeHit(plate, end, e.arm); hudScores(); }
     else if (hit) hits.set(hit, (hits.get(hit) || 0) + 1);
   }
-  if (e === me) { hand.kick = a.kick; hand.flash = 1; flash.material.rotation = Math.random() * 6; flashLight.color.setHex(e.color); armTone(e.arm, .12); } else armTone(e.arm, .05 / (1 + Math.hypot(e.x - me.x, e.z - me.z) / 8));
+  if (e === me) { hand.kick = a.kick; hand.flash = 1; flash.material.rotation = Math.random() * 6; flashLight.color.setHex(e.color); armTone(e.arm, .12); } else armTone(e.arm, .07 / (1 + Math.hypot(e.x - me.x, e.z - me.z) / 10), Math.min(1, .25 + Math.hypot(e.x - me.x, e.z - me.z) / 40));
   if (duel) { // duel réel : touché si une personne est dans le viseur
     hits.clear(); const foe = ents.find(x => x !== e), on = foe && foe.alive && onTarget();
     if (on) hits.set(foe, a.n);
@@ -897,14 +949,39 @@ function showShot(e, m) {
   const a = ARMS[m.arm]; if (!a || !Array.isArray(m.ends)) return;
   e.shield = 0;
   if (rules.cam) { // tir de l'ami : il part de son corps à l'écran et passe tout près de nous
-    armTone(m.arm, .08);
+    armTone(m.arm, .09, .3);
     const from = foePoint(.12), aim = cam.position.clone();
     for (let i = 0; i < a.n; i++) bolt(from, aim.clone().add(V(Math.random() * .6 - .3, Math.random() * .5 - .25, Math.random() * .6 - .3)), e.color, a.size, null, 1);
     wave(from, starTex, e.color, .6, 1.1, .14, 1); return;
   }
   const muzzle = V(e.x + Math.cos(e.yaw) * .62, .87, e.z - Math.sin(e.yaw) * .62);
   for (const p of m.ends.slice(0, a.n)) { if (!p.every(Number.isFinite)) return; const end = V(...p); const hit = ents.some(x => x !== e && x !== me && x.alive && Math.hypot(x.x - end.x, x.z - end.z) < 1.1); bolt(muzzle, end, e.color, a.size, hit, 1); if (m.arm === SNIPER) beam(muzzle, end, e.color, .05); }
-  armTone(m.arm, .05 / (1 + Math.hypot(e.x - me.x, e.z - me.z) / 8));
+  armTone(m.arm, .07 / (1 + Math.hypot(e.x - me.x, e.z - me.z) / 10), Math.min(1, .25 + Math.hypot(e.x - me.x, e.z - me.z) / 40));
+}
+
+/* Chargeurs : recharges illimitées, mais il faut le temps de recharger */
+function reload() {
+  if (state !== 'play' || panelOpen || !me || !me.alive || me.load > 0 || me.mag[me.arm] >= ARMS[me.arm].mag) return;
+  me.load = ARMS[me.arm].load; me.loadU = 0;
+}
+const loading = () => !!me && me.load > 0;
+function tickLoad(dt) {
+  if (!me.alive) { me.load = 0; return; }
+  const a = ARMS[me.arm];
+  if (!me.load) { if (!me.mag[me.arm] && (me.cool <= 0 || me.cool < a.wait - .3)) reload(); return; } // chargeur vide : automatique
+  const u0 = me.loadU; me.load = Math.max(0, me.load - dt); const u = me.loadU = 1 - me.load / a.load, at = k => u0 < k && u >= k;
+  if (at(.2)) clank(0);
+  if (at(.7)) { clank(1); me.mag[me.arm] = a.mag; }
+  if (at(.86)) { clank(2); hand.kick = .5; }
+}
+// Geste : l'arme s'incline, la main sort le chargeur, en remet un, puis reprend sa place
+function poseLoad() {
+  const ease = (a, b, u) => { const k = Math.min(1, Math.max(0, (u - a) / (b - a))); return k * k * (3 - 2 * k); };
+  guns.forEach((g, i) => {
+    const u = i === me.arm && me.load > 0 ? me.loadU : 0, grab = ease(0, .18, u) - ease(.74, .9, u), drop = ease(.2, .42, u) - ease(.5, .7, u), tilt = ease(0, .2, u) - ease(.84, 1, u);
+    g.mag.position.set(-drop * .07, -drop * .3, drop * .05); g.left.position.copy(g.reach).multiplyScalar(grab).add(g.mag.position);
+    if (i === me.arm) { const small = i === PISTOL; hand.rotation.z -= tilt * .38; hand.rotation.x += tilt * (small ? .42 : .3); hand.rotation.y += tilt * (small ? .75 : .55); hand.position.x -= tilt * (small ? .05 : .01); hand.position.y += tilt * (small ? .1 : .12); hand.position.z -= tilt * (small ? 0 : .1); }
+  });
 }
 
 let hitT = 0;
@@ -990,12 +1067,12 @@ function floatBot(e, dt) {
   e.react -= dt;
   if (e.react < 0) {
     e.react = 3.5 + Math.random() * 4;
-    bolt(V(e.x, 1 + e.fly, e.z), V(me.x, EYE - .1, me.z), e.color, .06, null, 1); wave(V(e.x, 1 + e.fly, e.z), starTex, e.color, 1, 2, .16, 1); armTone(2, .05); hurt(me, 20, e);
+    bolt(V(e.x, 1 + e.fly, e.z), V(me.x, EYE - .1, me.z), e.color, .06, null, 1); wave(V(e.x, 1 + e.fly, e.z), starTex, e.color, 1, 2, .16, 1); armTone(PISTOL, .07, .4); hurt(me, 20, e);
   }
 }
 
 function tick(dt) {
-  tickPods(dt);
+  tickPods(dt); tickLoad(dt);
   if (rules.range) tickRange(dt); else clock = Math.max(0, clock - dt);
   const boss = net.role !== 'guest';
   if (!clock && boss) { finish(); return; }
@@ -1034,7 +1111,7 @@ function setScope(v) {
   scoped = !!(v && state === 'play' && me && me.alive);
   document.body.classList.toggle('scoped', scoped); $('scope').setAttribute('aria-pressed', scoped);
 }
-const mag = () => scoped && me.arm === SNIPER ? ZOOMS[prefs.zoom] : 1;
+const mag = () => scoped && !loading() && me.arm === SNIPER ? ZOOMS[prefs.zoom] : 1;
 const showZoom = () => { if (!(prefs.zoom in ZOOMS)) prefs.zoom = 1; $('zoom').textContent = '×' + ZOOMS[prefs.zoom]; };
 $('zoom').onclick = e => { prefs.zoom = (prefs.zoom + 1) % ZOOMS.length; save(); showZoom(); e.currentTarget.blur(); };
 showZoom();
@@ -1043,7 +1120,7 @@ function applyZoom(dt) {
   if (scoped && !me.alive) setScope(false);
   // Doigt resté sur le bouton pendant le rallumage : la loupe revient
   if (!scoped && state === 'play' && !panelOpen && me.alive && [...fingers.values()].some(f => f.kind === 'scope')) setScope(true);
-  const to = scoped ? 1 : 0; rate = dt * (me && me.arm === SNIPER ? 4.4 : 7);
+  const to = scoped && !loading() ? 1 : 0, rate = dt * (me && me.arm === SNIPER ? 4.4 : 7);
   aimK = calm ? to : to > aimK ? Math.min(to, aimK + rate) : Math.max(to, aimK - rate);
   if (!me || state === 'menu') aimK = 0;
   // Sniper : première moitié, l'arme descend ; seconde moitié, la lunette monte. Jamais les deux ensemble
@@ -1053,8 +1130,8 @@ function applyZoom(dt) {
 
 /* ---------- Emplacement des commandes ----------
    Position du centre en fraction d'écran + taille, séparément en portrait et en paysage. */
-const MOVABLE = ['fire', 'scope', 'nade', 'arms', 'bars'];
-const LABELS = { fire: 'Tirer', scope: 'Viser', nade: 'Grenade', arms: 'Armes', bars: 'Flamme et prisme' };
+const MOVABLE = ['fire', 'scope', 'nade', 'load', 'arms', 'bars'];
+const LABELS = { fire: 'Tirer', scope: 'Viser', nade: 'Grenade', load: 'Recharger', arms: 'Armes', bars: 'Flamme et balles' };
 let picked = 'fire', dragging = null, backTo = null;
 const layout = () => { const k = innerWidth < innerHeight ? 'portrait' : 'paysage'; if (!prefs.pos || typeof prefs.pos !== 'object') prefs.pos = {}; return prefs.pos[k] = prefs.pos[k] || {}; };
 function applyLayout() {
@@ -1130,6 +1207,7 @@ const down = (e, fire) => {
 };
 pad.addEventListener('pointerdown', down);
 $('fire').addEventListener('pointerdown', e => down(e, true));
+$('load').addEventListener('pointerdown', e => { if (state === 'play' && !panelOpen) { e.preventDefault(); reload(); } });
 $('nade').addEventListener('pointerdown', e => down(e, 'nade'));
 $('scope').addEventListener('pointerdown', e => down(e, 'scope')); // maintenir pour viser, glisser pour ajuster
 document.addEventListener('pointermove', e => {
@@ -1157,6 +1235,7 @@ document.addEventListener('keydown', e => {
     const d = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (d) pickArm(d[1] - 1);
     if (e.code === 'KeyF' && !e.repeat) setScope(true);
     if (e.code === 'KeyG' && !e.repeat) nading = true;
+    if (e.code === 'KeyR') reload();
     if (e.code === 'KeyP' || e.code === 'Escape') pause();
   } else if (state === 'pause' && e.code === 'KeyP') resume();
 });
@@ -1530,11 +1609,13 @@ function loop(now) {
     hand.position.set(mix(Math.min(.21, hw * .62) + sway, sway * .12), mix(-hh * .5 + (gun.lift || 0) * -1, gun.eye ? -gun.eye[0] : 0) + bobY * soft, mix(-.5, gun.eye ? -gun.eye[1] : 0) + kk * .045 * (1 - ads * .55));
     hand.rotation.set(mix(.03, 0) + kk * .07 * (1 - ads * .75), mix(.1, 0) + sway * soft, sway * .8 * soft); hand.visible = me.alive && !(me.arm === SNIPER && aimK >= .5);
     if (me.arm === SNIPER) { const low = Math.min(1, aimK * 2), k = low * low; hand.position.y -= k * .42; hand.rotation.x -= k * .35; }
+    poseLoad();
     dot.visible = me.alive && me.arm === BURST && aimK > .8; dot.scale.setScalar(onTarget() && document.body.classList.contains('duel') ? 1.35 : 1);
     flash.material.opacity = hand.flash; flash.scale.setScalar(.2 + hand.flash * .28); flashLight.intensity = hand.flash * 3;
     if (rules.cam && net.role !== 'solo') { const foe = ents.find(e => e !== me); if (foe) { $('fname').textContent = foe.name; $('fhp').style.transform = `scaleX(${foe.alive ? foe.hp / 100 : 0})`; } }
     const c = Math.ceil(clock); $('clock').textContent = rules.range ? 'Libre' : `${c / 60 | 0}:${String(c % 60).padStart(2, '0')}`;
-    $('hp').style.transform = `scaleX(${me.hp / 100})`; $('en').style.transform = `scaleX(${me.en / 100})`;
+    $('hp').style.transform = `scaleX(${me.hp / 100})`; const full = ARMS[me.arm].mag, left = me.mag[me.arm]; $('en').style.transform = `scaleX(${loading() ? me.loadU : left / full})`;
+    $('ammo').textContent = `${left}/${full}`; $('load').classList.toggle('low', left <= full * .2); $('load').classList.toggle('busy', loading()); $('load').style.setProperty('--u', loading() ? me.loadU * 360 + 'deg' : '0deg');
     hitT -= dt; $('cross').classList.toggle('hit', hitT > 0);
     drawArc();
     if (msgT > 0 && (msgT -= dt) <= 0) $('msg').textContent = '';
@@ -1547,6 +1628,6 @@ showMenu(); requestAnimationFrame(loop);
 if (/^#[A-Z0-9]{5}$/i.test(location.hash)) $('code').value = location.hash.slice(1).toUpperCase();
 
 // Accès pour les tests automatiques
-window.lampyres = { get state() { return state; }, get ents() { return ents; }, get grid() { return grid; }, tick, MAPS, buildGrid, pickArm, get zoom() { return aimK < .5 ? 1 : mag(); }, get aim() { return aimK; }, nades, get arc() { return arc.visible; }, get targets() { return targets; }, tally, pose: () => [rig.visible, hand.visible, +aimK.toFixed(2)], get ratio() { return ratio; }, get clock() { return clock; }, set clock(v) { clock = v; } };
+window.lampyres = { get bank() { return bank; }, get state() { return state; }, get ents() { return ents; }, get grid() { return grid; }, tick, MAPS, buildGrid, pickArm, get zoom() { return aimK < .5 ? 1 : mag(); }, get aim() { return aimK; }, nades, get arc() { return arc.visible; }, get targets() { return targets; }, tally, pose: () => [rig.visible, hand.visible, +aimK.toFixed(2)], get ratio() { return ratio; }, get clock() { return clock; }, set clock(v) { clock = v; } };
 }}
 }
