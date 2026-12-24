@@ -1,0 +1,17 @@
+{
+ "name": "Lampyres",
+ "short_name": "Lampyres",
+ "start_url": "./",
+ "display": "fullscreen",
+ "background_color": "#06303a",
+ "theme_color": "#06303a",
+ "lang": "fr",
+ "icons": [
+  {
+   "src": "icon.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}
