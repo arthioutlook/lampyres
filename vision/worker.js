@@ -14,7 +14,7 @@ self.onmessage = async ({ data }) => {
     return;
   }
   const { frame } = data, w = frame.width, h = frame.height;
-  let boxes = [];
-  try { boxes = detector.detectForVideo(frame, performance.now()).detections.map(({ boundingBox: b }) => ({ x: (b.originX + b.width / 2) / w, y: (b.originY + b.height / 2) / h, w: b.width / w, h: b.height / h })); } catch (e) {}
-  frame.close(); self.postMessage({ boxes });
+  let boxes = [], error;
+  try { boxes = detector.detectForVideo(frame, performance.now()).detections.map(({ boundingBox: b }) => ({ x: (b.originX + b.width / 2) / w, y: (b.originY + b.height / 2) / h, w: b.width / w, h: b.height / h })); } catch (e) { error = String(e); }
+  frame.close(); self.postMessage({ boxes, error });
 };

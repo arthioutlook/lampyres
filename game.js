@@ -31,7 +31,8 @@ const OPTS = {
 };
 const N = 19, C = 4, WALL_H = 3.6, EYE = 1.5;
 
-let prefs = { cam: 1, mode: 0, map: 0, name: '', time: 0, sens: 1, sound: true, wins: 0, best: 0 };
+const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+let prefs = { cam: 1, mode: 0, map: 0, name: '', time: 0, zoom: 1, pos: {}, sens: 1, sound: true, wins: 0, best: 0 };
 try { prefs = Object.assign(prefs, JSON.parse(localStorage.getItem('lampyres') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('lampyres', JSON.stringify(prefs)); } catch (e) {} };
 
@@ -397,7 +398,7 @@ const clearEnts = () => { ents.forEach(e => e.mesh && scene.remove(e.mesh)); ent
 
 function showMenu() {
   stopCam(); document.body.classList.remove('cam', 'duel'); camMenu(); status('');
-  state = 'menu'; clearEnts(); buildWorld(MAPS[prefs.map]);
+  closeEdit(false); state = 'menu'; setScope(false); clearEnts(); buildWorld(MAPS[prefs.map]);
   cast = [1, 0, 2].map((c, i) => { const m = lantern(COLORS[c]); m.position.set((i - 1) * 1.75, 0, i === 1 ? .5 : -.5); m.rotation.y = Math.PI + (1 - i) * .3; scene.add(m); return m; });
   blooms[0].head.parent.visible = false;
   hand.visible = false; document.body.classList.remove('playing');
@@ -439,6 +440,7 @@ function place(e, best) {
 // roster : liste des joueurs. go : message reçu de l'hôte, quand on est invité
 function start(go) {
   if (net.role === 'guest' && !go) return;
+  closeEdit(false); setScope(false);
   let roster;
   if (go) { rules = go.rules; roster = go.roster; }
   else {
@@ -464,7 +466,7 @@ function start(go) {
   hand.visible = true; input.fire = false; input.keys = {}; input.x = input.z = 0;
   document.body.classList.add('playing');
   $('menu').hidden = $('panel').hidden = $('lobby').hidden = true; panelOpen = false; $('hud').hidden = false; $('feed').textContent = '';
-  pickArm(0); state = 'play'; say('À vos lampes !', 1.4); resize(); hudScores(); lock();
+  pickArm(0); state = 'play'; say('À vos lampes !', 1.4); resize(); hudScores(); applyLayout(); lock();
 }
 
 const label = e => e === me ? 'Vous' : e.name;
@@ -478,7 +480,7 @@ const hudScores = () => {
 let msgT = 0;
 const say = (t, s) => { $('msg').textContent = t; msgT = s; };
 const feed = t => { const d = document.createElement('div'); d.textContent = t; $('feed').prepend(d); while ($('feed').children.length > 4) $('feed').lastChild.remove(); setTimeout(() => d.remove(), 5000); };
-const pickArm = i => { if (!me) return; me.arm = i; $('arms').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); guns.forEach((g, k) => { g.visible = k === i; }); flash.position.set(0, .008, -guns[i].tip); };
+const pickArm = i => { if (!me || backTo) return; me.arm = i; $('arms').querySelectorAll('button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); guns.forEach((g, k) => { g.visible = k === i; }); flash.position.set(0, .008, -guns[i].tip); };
 
 function board() {
   const l = [...ents].sort((a, b) => b.score - a.score || a.outs - b.outs);
@@ -487,12 +489,12 @@ function board() {
 function pause() {
   if (state !== 'play') return;
   if (net.role === 'solo') state = 'pause'; // entre amis, la partie continue
-  panelOpen = true; input.fire = false; input.keys = {}; endTouches(); unlock();
+  setScope(false); panelOpen = true; input.fire = false; input.keys = {}; endTouches(); unlock();
   $('ptitle').textContent = net.role === 'solo' ? 'Pause' : 'La partie continue'; $('resume').hidden = false; $('resume').textContent = 'Reprendre'; board(); $('panel').hidden = false; $('resume').focus();
 }
 function finish() {
   if (net.role === 'host') { sendState(); cast_({ t: 'over' }); }
-  state = 'over'; panelOpen = true; input.fire = false; endTouches(); unlock();
+  closeEdit(false); setScope(false); state = 'over'; panelOpen = true; input.fire = false; endTouches(); unlock();
   const mine = rules.mode ? teamScore(me.team) : me.score;
   const other = rules.mode ? teamScore(1 - me.team) : Math.max(0, ...ents.filter(e => e !== me).map(e => e.score));
   const win = mine > other;
@@ -532,6 +534,7 @@ function shoot(e, err = 0) {
   if (duel) { // duel réel : touché si une personne est dans le viseur
     hits.clear(); const foe = ents.find(x => x !== e), on = foe && foe.alive && onTarget();
     if (on) hits.set(foe, a.n);
+    else if (e === me && foe && foe.alive && msgT <= 0) say('Mettez votre ami dans le viseur', .8);
     // L'impact est posé sur le corps détecté, sinon au loin dans la pièce
     shots.forEach(s => { s[1] = on ? foe : null; s[0] = on ? foePoint(.35) : o.clone().addScaledVector(s[0].sub(o).normalize(), 7); });
   }
@@ -673,6 +676,72 @@ function tick(dt) {
   }
 }
 
+/* ---------- Loupe ---------- */
+const ZOOMS = [2, 3, 5];
+let scoped = false;
+function setScope(v) {
+  scoped = !!(v && state === 'play' && me && me.alive);
+  document.body.classList.toggle('scoped', scoped); $('scope').setAttribute('aria-pressed', scoped);
+}
+const showZoom = () => { if (!(prefs.zoom in ZOOMS)) prefs.zoom = 1; $('zoom').textContent = '×' + ZOOMS[prefs.zoom]; };
+$('zoom').onclick = e => { prefs.zoom = (prefs.zoom + 1) % ZOOMS.length; save(); showZoom(); e.currentTarget.blur(); };
+$('scope').addEventListener('pointerdown', e => { if (state === 'play' && !panelOpen) { e.preventDefault(); setScope(!scoped); } });
+showZoom();
+// Grossit la 3D et l'image de la caméra du même facteur
+function applyZoom(dt) {
+  if (scoped && !me.alive) setScope(false);
+  const to = scoped ? ZOOMS[prefs.zoom] : 1; if (cam.zoom === to) return;
+  cam.zoom = Math.abs(to - cam.zoom) < .02 || calm ? to : cam.zoom + (to - cam.zoom) * Math.min(1, dt * 16);
+  cam.updateProjectionMatrix(); video.style.transform = cam.zoom === 1 ? '' : `scale(${cam.zoom})`;
+}
+
+/* ---------- Emplacement des commandes ----------
+   Position du centre en fraction d'écran + taille, séparément en portrait et en paysage. */
+const MOVABLE = ['fire', 'scope', 'arms', 'bars'];
+const LABELS = { fire: 'Tirer', scope: 'Loupe', arms: 'Prismes', bars: 'Flamme et prisme' };
+let picked = 'fire', dragging = null, backTo = null;
+const layout = () => { const k = innerWidth < innerHeight ? 'portrait' : 'paysage'; if (!prefs.pos || typeof prefs.pos !== 'object') prefs.pos = {}; return prefs.pos[k] = prefs.pos[k] || {}; };
+function applyLayout() {
+  const l = layout(), W = innerWidth, H = innerHeight;
+  for (const id of MOVABLE) {
+    const el = $(id), q = l[id]; el.style.cssText = '';
+    if (!q || !document.body.classList.contains('fingered')) continue;
+    // On garde toujours la commande entière à l'écran
+    const w = el.offsetWidth * q[2] / 2 + 4, h = el.offsetHeight * q[2] / 2 + 4, fit = (v, a, max) => Math.max(Math.min(a, max / 2), Math.min(max - Math.min(a, max / 2), v));
+    el.style.cssText = `left:${fit(q[0] * W, w, W)}px;top:${fit(q[1] * H, h, H)}px;right:auto;bottom:auto;transform:translate(-50%,-50%) scale(${q[2]})`;
+  }
+}
+function placeNow(id) { // position actuelle, même si elle vient du style par défaut
+  const l = layout(); if (!l[id]) { const b = $(id).getBoundingClientRect(); l[id] = [(b.left + b.width / 2) / innerWidth, (b.top + b.height / 2) / innerHeight, 1]; }
+  return l[id];
+}
+function pickCtl(id) {
+  picked = id; MOVABLE.forEach(k => $(k).classList.toggle('picked', k === id));
+  $('ctl').textContent = LABELS[id]; $('size').value = (layout()[id] || [0, 0, 1])[2];
+}
+function openEdit() {
+  backTo = $('menu').hidden ? 'panel' : 'menu'; $(backTo).hidden = true; $('hud').hidden = false; $('edit').hidden = false;
+  document.body.classList.add('editing', 'fingered'); applyLayout(); pickCtl('fire');
+}
+function closeEdit(back) {
+  if (!backTo) return;
+  if (back) { $(backTo).hidden = false; if (backTo === 'menu') $('hud').hidden = true; }
+  backTo = dragging = null; $('edit').hidden = true; document.body.classList.remove('editing'); setFingered(fingered); applyLayout(); save();
+}
+$('hud').addEventListener('pointerdown', e => {
+  if (!backTo) return; const el = e.target.closest(MOVABLE.map(i => '#' + i).join()); if (!el) return;
+  e.preventDefault(); e.stopPropagation(); pickCtl(el.id);
+  const q = placeNow(el.id); dragging = { id: e.pointerId, q, dx: q[0] * innerWidth - e.clientX, dy: q[1] * innerHeight - e.clientY };
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  dragging.q[0] = Math.max(0, Math.min(1, (e.clientX + dragging.dx) / innerWidth)); dragging.q[1] = Math.max(0, Math.min(1, (e.clientY + dragging.dy) / innerHeight)); applyLayout();
+});
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, e => { if (dragging && e.pointerId === dragging.id) { dragging = null; save(); } });
+$('size').oninput = e => { placeNow(picked)[2] = +e.target.value; applyLayout(); save(); };
+$('reset').onclick = () => { const l = layout(); MOVABLE.forEach(k => delete l[k]); applyLayout(); pickCtl(picked); save(); };
+$('done').onclick = () => closeEdit(true); $('place1').onclick = $('place2').onclick = openEdit;
+
 /* ---------- Commandes ---------- */
 const view = $('view'), pad = $('touch');
 const locked = () => document.pointerLockElement === pad;
@@ -681,17 +750,18 @@ function unlock() { if (locked()) document.exitPointerLock(); }
 document.addEventListener('pointerlockchange', () => { if (!locked()) pause(); });
 const look = (dx, dy, k) => {
   if (state !== 'play' || panelOpen || !me.alive) return;
+  k /= cam.zoom; // visée plus fine dans la loupe
   if (gyro.on && rules.cam) { gyro.off -= dx * k * prefs.sens; return; }
   me.yaw -= dx * k * prefs.sens; me.pitch = Math.max(-1.2, Math.min(1.2, me.pitch - dy * k * prefs.sens));
 };
 document.addEventListener('mousemove', e => { if (locked()) look(e.movementX, e.movementY, .0022); });
-document.addEventListener('mouseup', () => { input.fire = false; });
+document.addEventListener('mouseup', e => { if (e.button === 2) setScope(false); else input.fire = false; });
 
 const fingers = new Map(), stick = $('stick'), knob = stick.firstElementChild;
 const endTouches = () => { fingers.clear(); input.x = input.z = 0; stick.style.display = 'none'; };
 const down = (e, fire) => {
   if (state !== 'play' || panelOpen) return;
-  if (e.pointerType === 'mouse') { if (fire !== true) { if (!locked()) lock(); if (e.button === 0) input.fire = true; fingers.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY }); return; } }
+  if (e.pointerType === 'mouse') { if (fire !== true) { if (!locked()) lock(); if (e.button === 0) input.fire = true; if (e.button === 2) setScope(true); fingers.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY }); return; } }
   else if (!fingered) setFingered(true);
   e.preventDefault();
   const kind = fire === true ? 'fire' : !rules.cam && e.clientX < innerWidth / 2 && ![...fingers.values()].some(f => f.kind === 'move') ? 'move' : 'look';
@@ -723,6 +793,7 @@ document.addEventListener('keydown', e => {
     if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
     input.keys[e.code] = true;
     const d = /^(?:Digit|Numpad)([123])$/.exec(e.code); if (d) pickArm(d[1] - 1);
+    if (e.code === 'KeyF' && !e.repeat) setScope(!scoped);
     if (e.code === 'KeyP' || e.code === 'Escape') pause();
   } else if (state === 'pause' && e.code === 'KeyP') resume();
 });
@@ -756,7 +827,8 @@ document.querySelectorAll('fieldset').forEach(f => {
    L'image reste sur le téléphone : elle n'est ni enregistrée ni envoyée. */
 const video = $('video');
 let detector = null, seenAt = -1e9, camOn = false, lastTry = 0;
-const onTarget = () => performance.now() - seenAt < 350;
+let took = 100; // durée moyenne d'une analyse : un téléphone lent garde sa cible plus longtemps
+const onTarget = () => performance.now() - seenAt < Math.min(1500, Math.max(400, took * 2 + 200));
 const camMenu = () => $('menu').classList.toggle('withcam', !!prefs.cam);
 function stopCam() { camOn = false; if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; } }
 // Renvoie un message d'erreur, ou rien si tout est prêt
@@ -778,25 +850,56 @@ const loadDetector = () => new Promise((ok, ko) => {
   const late = setTimeout(() => stop('délai dépassé'), 90000);
   w.onerror = e => stop(e.message);
   w.onmessage = ({ data }) => {
-    if (data.error) return stop(data.error);
-    if (data.ready) { clearTimeout(late); w.onerror = () => { busy = false; }; return ok(w); }
-    busy = false; found(data.boxes);
+    if (data.error && !data.boxes) return stop(data.error);
+    if (data.ready) { clearTimeout(late); w.onerror = () => { bad = 9; busy = false; }; return ok(w); }
+    if (detector !== w) return;
+    busy = false; took += (performance.now() - sentAt - took) * .3;
+    if (data.error) { bad++; console.warn('détection', data.error); } else { bad = 0; found(data.boxes, view_); }
   };
   w.postMessage({ init: true });
 });
+// Secours : si le fil séparé échoue, on analyse dans la page, moins souvent
+let spare = null, sparing = false;
+async function useSpare() {
+  if (sparing) return; sparing = true;
+  if (detector && detector.terminate) detector.terminate();
+  detector = null; box = null;
+  try {
+    const { ObjectDetector, FilesetResolver } = await import('./vision/vision_bundle.mjs');
+    spare = await ObjectDetector.createFromOptions(await FilesetResolver.forVisionTasks('./vision/wasm'), {
+      baseOptions: { modelAssetPath: './vision/personne.tflite' }, runningMode: 'VIDEO', categoryAllowlist: ['person'], scoreThreshold: .35, maxResults: 4,
+    });
+  } catch (e) { console.warn(e); say('La détection ne marche pas sur ce téléphone', 5); }
+}
 // Personne visée : la plus proche du centre de l'image
-let busy = false, box = null, boxAt = -1e9;
-function found(boxes) {
+let busy = false, bad = 0, sentAt = 0, view_ = null, wide = true, box = null, boxAt = -1e9;
+function found(boxes, z) {
+  // z : zone analysée (tout ou centre agrandi), ramenée à l'image entière
+  boxes = boxes.map(b => ({ x: z.x + b.x * z.k, y: z.y + b.y * z.k, w: b.w * z.k, h: b.h * z.k }));
   const now = performance.now(), off = b => Math.hypot(b.x - .5, b.y - .5);
   const b = boxes.sort((a, c) => off(a) - off(c))[0]; if (!b) return;
   box = b; boxAt = now;
-  if (boxes.some(q => Math.abs(q.x - .5) < q.w / 2 + .02 && Math.abs(q.y - .5) < q.h / 2 + .02)) seenAt = now;
+  if (boxes.some(q => Math.abs(q.x - .5) < q.w / 2 + .03 * z.k && Math.abs(q.y - .5) < q.h / 2 + .03 * z.k)) seenAt = now;
 }
 function watch(now) {
-  if (!detector || !camOn || busy || now - lastTry < 70 || video.readyState < 2) return;
-  lastTry = now; busy = true;
-  const w = 320, h = Math.round(320 * video.videoHeight / video.videoWidth);
-  createImageBitmap(video, { resizeWidth: w, resizeHeight: h }).then(frame => detector.postMessage({ frame }, [frame])).catch(() => { busy = false; });
+  if (!camOn || video.readyState < 2) return;
+  const W = video.videoWidth, H = video.videoHeight;
+  if (spare) {
+    if (now - lastTry < Math.max(250, took * 3)) return;
+    lastTry = now; const t = performance.now();
+    try { found(spare.detectForVideo(video, t).detections.map(({ boundingBox: b }) => ({ x: (b.originX + b.width / 2) / W, y: (b.originY + b.height / 2) / H, w: b.width / W, h: b.height / H })), { x: 0, y: 0, k: 1 }); } catch (e) {}
+    took = performance.now() - t; return;
+  }
+  if (!detector) return;
+  if (bad > 4 || (busy && now - lastTry > 6000)) return void useSpare();
+  if (busy || now - lastTry < 70) return;
+  // Personne en vue : une image sur deux, on agrandit le centre pour repérer un ami plus loin
+  wide = performance.now() - boxAt < 900 ? (box ? box.h > .45 : true) : !wide;
+  const k = scoped ? 1 / ZOOMS[prefs.zoom] : wide ? 1 : .5, z = { x: (1 - k) / 2, y: (1 - k) / 2, k };
+  lastTry = now; busy = true; view_ = z; sentAt = performance.now();
+  const w = 320, h = Math.round(320 * H / W);
+  createImageBitmap(video, W * z.x, H * z.y, W * k, H * k, { resizeWidth: w, resizeHeight: h })
+    .then(frame => { if (detector) detector.postMessage({ frame }, [frame]); }).catch(() => { busy = false; bad++; });
 }
 // Point 3D sur le corps de l'ami vu par la caméra ; à défaut, droit devant
 function foePoint(spread) {
@@ -811,6 +914,7 @@ function foePoint(spread) {
     d = Math.max(1.6, Math.min(9, 1.7 / (2 * Math.tan(cam.fov * Math.PI / 360) * b.h * video.videoHeight * k / H)));
   }
   cam.updateMatrixWorld();
+  x *= cam.zoom; y *= cam.zoom;
   return V(x, y, .5).unproject(cam).sub(cam.position).normalize().multiplyScalar(d).add(cam.position);
 }
 // Orientation du téléphone
@@ -827,7 +931,7 @@ const askMotion = () => { try { const D = window.DeviceOrientationEvent; if (D &
 /* ---------- Partie entre amis ----------
    L'hôte arbitre (chrono, dégâts, fleurs, scores). Chaque téléphone déplace sa propre lanterne.
    PeerJS sert à se trouver avec un code ; ensuite les téléphones se parlent directement. */
-const PREFIX = 'lampyres-arene-', MAX = 6;
+const VERSION = 3, PREFIX = 'lampyres-arene-', MAX = 6;
 const net = { cam: 0, ready: new Set(), role: 'solo', id: 0, peer: null, host: null, players: [], links: new Map() };
 const cast_ = m => net.links.forEach(c => { if (c.open) c.send(m); });
 const status = t => { $('status').textContent = t; };
@@ -882,10 +986,11 @@ function host(tries = 0) {
     c.on('data', m => {
       if (!m || net.peer !== peer) return;
       if (m.t === 'hi' && id < 0) {
+        if (m.v !== VERSION) { c.send({ t: 'no', why: 'Versions différentes : rechargez la page sur les deux téléphones.' }); return; }
         if (state === 'play' || net.players.length >= (net.cam ? 2 : MAX)) { c.send({ t: 'no', why: state === 'play' ? 'Partie en cours. Réessayez à la fin.' : 'La partie est complète.' }); return; }
         id = 1; while (net.players.some(p => p.id === id)) id++;
         net.players.push({ id, name: String(m.name || 'Lampyre').slice(0, 12) }); net.links.set(id, c);
-        net.links.forEach((l, i) => l.send({ t: 'lobby', id: i, cam: net.cam, players: net.players }));
+        net.links.forEach((l, i) => l.send({ t: 'lobby', v: VERSION, id: i, cam: net.cam, players: net.players }));
         if (state === 'menu') lobby();
         return;
       }
@@ -901,7 +1006,7 @@ function host(tries = 0) {
     const gone = () => {
       if (id < 0 || net.peer !== peer || !net.links.has(id)) return;
       net.links.delete(id); net.ready.delete(id); net.players = net.players.filter(p => p.id !== id);
-      if (state === 'menu') { cast_({ t: 'lobby', players: net.players }); lobby(); } else { cast_({ t: 'left', id }); drop(id); }
+      if (state === 'menu') { cast_({ t: 'lobby', v: VERSION, players: net.players }); lobby(); } else { cast_({ t: 'left', id }); drop(id); }
     };
     c.on('close', gone); c.on('error', gone);
     c.on('iceStateChanged', s => { if (s === 'failed' || s === 'closed') gone(); });
@@ -923,7 +1028,7 @@ function join() {
     if (net.peer !== peer || net.host) return;
     const c = net.host = peer.connect(PREFIX + code, { reliable: true });
     setTimeout(() => { if (net.role !== 'guest') lost("L'autre téléphone ne répond pas. Mettez-vous sur le même Wi-Fi."); }, 15000);
-    c.on('open', () => c.send({ t: 'hi', name: myName() }));
+    c.on('open', () => c.send({ t: 'hi', v: VERSION, name: myName() }));
     c.on('close', () => lost("L'hôte a quitté la partie."));
     c.on('iceStateChanged', s => { if (s === 'failed') lost('Connexion perdue.'); });
     c.on('data', m => { if (m && net.peer === peer) fromHost(m, code, lost); });
@@ -931,6 +1036,7 @@ function join() {
 }
 function fromHost(m, code, lost) {
   if (m.t === 'no') return lost(String(m.why));
+  if (m.t === 'lobby' && m.v !== VERSION) return lost('Versions différentes : rechargez la page sur les deux téléphones.');
   if (m.t === 'lobby') { net.role = 'guest'; if (num(m.cam)) net.cam = m.cam; if (num(m.id)) net.id = m.id; net.players = m.players; if (state === 'menu') { status(''); showCode(code); lobby(); } return; }
   if (m.t === 'go') return start(m);
   if (state === 'menu') return;
@@ -959,6 +1065,23 @@ $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('l
 const awake = () => { if (navigator.wakeLock && !document.hidden) navigator.wakeLock.request('screen').catch(() => {}); };
 document.addEventListener('click', awake); document.addEventListener('visibilitychange', awake);
 
+// Écran de l'hôte masqué : l'affichage s'arrête, mais l'arbitre doit continuer pour l'invité
+let hiddenAt = 0;
+setInterval(() => {
+  const now = performance.now();
+  if (!document.hidden || net.role !== 'host' || state !== 'play') { hiddenAt = now; return; }
+  for (let left = Math.min(3, (now - hiddenAt) / 1000); left > 0 && state === 'play'; left -= .05) tick(Math.min(.05, left));
+  hiddenAt = now; if (state === 'play') sendState();
+}, 250);
+
+// Après un glissement rapide, Chrome mobile n'envoie pas le « click » suivant : on réagit au doigt levé
+for (const id of ['reset', 'done', 'pause', 'zoom', 'arms']) $(id).addEventListener('touchend', e => {
+  const q = e.changedTouches[0], b = $(id).getBoundingClientRect();
+  if (backTo && id === 'arms') return;
+  e.preventDefault(); // pas de second déclenchement par le click
+  if (q.clientX >= b.left && q.clientX <= b.right && q.clientY >= b.top && q.clientY <= b.bottom) $(id).onclick(e);
+}, { passive: false });
+
 /* ---------- Boucle ---------- */
 function resize() {
   const w = innerWidth, h = innerHeight; gl.setSize(w, h, false); cam.aspect = w / h; cam.clearViewOffset();
@@ -968,7 +1091,7 @@ function resize() {
   if (state === 'menu') { cam.fov = 48; if (w > 640) cam.setViewOffset(w, h, -Math.min(400, w) / 2, 0, w, h); else if (h > w) { cam.fov = 78; cam.setViewOffset(w, h, 0, h * .3, w, h); } }
   cam.updateProjectionMatrix();
 }
-addEventListener('resize', resize);
+addEventListener('resize', () => { resize(); applyLayout(); if (backTo) pickCtl(picked); });
 
 const radar = $('radar').getContext('2d');
 function drawRadar() {
@@ -983,7 +1106,6 @@ function drawRadar() {
 }
 
 const WHITE = new THREE.Color(0xffffff);
-const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 let last = 0, frame = 0, sendT = 0, slowT = 0, slowN = 0, sway = 0, lastYaw = 0;
 // Si le téléphone peine, on baisse la finesse de l'image plutôt que la fluidité
 function adapt(dt) {
@@ -997,6 +1119,7 @@ function loop(now) {
   if (state === 'play' && rules.cam && net.role !== 'solo') watch(now);
   if (state === 'play') { tick(dt); if (net.role !== 'solo' && (sendT += dt) > .032 && state === 'play') { sendT = 0; sendState(); } }
   if (state === 'play') adapt(dt);
+  applyZoom(dt);
   if (state !== 'pause') {
     flyBolts(dt);
     for (const b of beams) if (b.visible) { b.life -= dt; const k = Math.max(0, b.life / .16); b.material.opacity = k; b.scale.x = b.scale.y = b.size * (.4 + k * .6); if (!k) b.visible = false; }
@@ -1029,7 +1152,8 @@ function loop(now) {
     sway += (Math.max(-.06, Math.min(.06, wrap(me.yaw - lastYaw) * 1.2)) - sway) * Math.min(1, dt * 9); lastYaw = me.yaw;
     const hh = Math.tan(cam.fov * Math.PI / 360) * .55, hw = hh * cam.aspect, kk = hand.kick * hand.kick;
     hand.position.set(Math.min(.21, hw * .62) + sway, -hh * .5 + Math.sin(me.bob) * .006 + Math.sin(t * 1.6) * .002, -.5 + kk * .045);
-    hand.rotation.set(.03 + kk * .07, .1 + sway, sway * .8); hand.visible = me.alive;
+    hand.rotation.set(.03 + kk * .07, .1 + sway, sway * .8); hand.visible = me.alive && cam.zoom < 1.3;
+    $('lens').className = $('cross').className;
     flash.material.opacity = hand.flash; flash.scale.setScalar(.2 + hand.flash * .28); flashLight.intensity = hand.flash * 3;
     if (rules.cam && net.role !== 'solo') { const foe = ents.find(e => e !== me); if (foe) { $('fname').textContent = foe.name; $('fhp').style.transform = `scaleX(${foe.alive ? foe.hp / 100 : 0})`; } }
     const c = Math.ceil(clock); $('clock').textContent = `${c / 60 | 0}:${String(c % 60).padStart(2, '0')}`;
@@ -1044,6 +1168,6 @@ showMenu(); requestAnimationFrame(loop);
 if (/^#[A-Z0-9]{5}$/i.test(location.hash)) $('code').value = location.hash.slice(1).toUpperCase();
 
 // Accès pour les tests automatiques
-window.lampyres = { get state() { return state; }, get ents() { return ents; }, get grid() { return grid; }, tick, MAPS, buildGrid, pickArm, get ratio() { return ratio; }, get clock() { return clock; }, set clock(v) { clock = v; } };
+window.lampyres = { get state() { return state; }, get ents() { return ents; }, get grid() { return grid; }, tick, MAPS, buildGrid, pickArm, get zoom() { return cam.zoom; }, get ratio() { return ratio; }, get clock() { return clock; }, set clock(v) { clock = v; } };
 }}
 }
