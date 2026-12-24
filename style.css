@@ -97,3 +97,14 @@ button:disabled{opacity:.45;cursor:default}
   .fingered #bars{bottom:calc(72px + env(safe-area-inset-bottom))}
   #radar,#feed{top:calc(112px + env(safe-area-inset-top))}
 }
+
+/* Impacts */
+#crack{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.pop{position:absolute;opacity:0;margin:-34px 0 0 14px;font:400 30px/1 "Lilita One",Outfit,sans-serif;color:#fff;-webkit-text-stroke:5px #5a0f08;paint-order:stroke fill}
+.pop.on{animation:pop .75s ease-out}
+@keyframes pop{0%{opacity:1;transform:scale(1.5)}20%{transform:scale(1)}70%{opacity:1}100%{opacity:0;transform:translateY(-46px)}}
+#foe{display:none;position:absolute;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);width:min(220px,46vw);text-align:center;font-weight:600;font-size:15px;text-shadow:0 1px 3px #000}
+.duel #foe{display:block}
+#foe b{display:block;height:10px;border-radius:5px;background:#042028d9;overflow:hidden}
+#foe i{display:block;height:100%;background:var(--coral);transform-origin:left}
+@media(prefers-reduced-motion:reduce){.pop.on{animation-timing-function:step-end}}
